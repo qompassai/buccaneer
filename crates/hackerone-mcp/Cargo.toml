@@ -1,0 +1,24 @@
+[package]
+name = "hackerone-mcp"
+version = "0.1.0"
+authors = ["Qompass AI"]
+edition = "2024"
+license = "Apache-2.0"
+description = "Read-only HackerOne MCP server for the qompassai/redteam workflow: disclosed-report search, public program and scope reads, and the account's own programs/reports behind pass-held credentials."
+repository = "https://github.com/qompassai/buccaneer"
+homepage = "https://qompass.ai/solutions/mcp/hackerone"
+
+[[bin]]
+name = "hackerone-mcp"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+# Fleet pin (D-113): one rmcp version across every estate server,
+# modern era only (2026-07-28); bumps are single fleet events.
+rmcp = { version = "=3.8.0", default-features = false, features = ["server"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync"] }
+ureq = { version = "3", default-features = false, features = ["rustls", "json"] }
+

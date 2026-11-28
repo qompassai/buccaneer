@@ -6,3 +6,10 @@ description = "Buccaneer: an autonomous AI penetration-testing agent in Rust - r
 license = "Apache-2.0"
 keywords = ["security", "pentest", "mcp", "agent", "scanning"]
 categories = ["command-line-utilities"]
+
+[workspace]
+members = ["crates/hackerone-mcp"]
+resolver = "2"
+
+[profile.release]
+lto = true
