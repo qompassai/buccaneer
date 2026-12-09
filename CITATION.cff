@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: "buccaneer"
+abstract: "Buccaneer: an autonomous AI penetration-testing agent in Rust - rose-local models by default, deterministic authorization gates, MCP-native, no telemetry. Name reservation; implementation in development."
+authors:
+  - name: "Qompass AI"
+version: 0.1.0
+date-released: 2026-12-08
+repository-code: "https://github.com/Qompass/buccaneer"
+license: Apache-2.0
