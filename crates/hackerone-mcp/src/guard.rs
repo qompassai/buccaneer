@@ -16,8 +16,11 @@
 //!   connection and the process stay up, so a probe can continue
 //!   with modern frames
 //! - unknown methods → `-32601`; only `server/discover`, `ping`,
-//!   `tools/list`, and `tools/call` frames are forwarded (this
-//!   server has no resources or prompts)
+//!   `tools/list`, `tools/call`, `resources/list`, and
+//!   shape-validated `resources/read` frames are forwarded (the
+//!   resource methods arrived with the MCP Apps surface,
+//!   SEP-1865: the triage board is a `ui://` resource; this
+//!   server has no prompts)
 //! - notifications (no `id`) are dropped silently — and never
 //!   executed
 //!
@@ -44,6 +47,7 @@ const MAX_LINE_BYTES: usize = 4 * 1024 * 1024;
 const PARSE_ERROR: i32 = -32700;
 const INVALID_REQUEST: i32 = -32600;
 const METHOD_NOT_FOUND: i32 = -32601;
+const INVALID_PARAMS: i32 = -32602;
 const UNSUPPORTED_PROTOCOL_VERSION: i32 = -32022;
 
 /// Stdout shared by the guard (its own error frames) and the pump
@@ -164,8 +168,14 @@ fn classify(line: &[u8]) -> Action {
                 .map_or(Value::Null, |v| Value::String(v.to_string()));
             Action::Respond(unsupported_version_frame(id, requested))
         }
-        "server/discover" | "ping" | "tools/list" => Action::Forward(normalize_params(value)),
+        "server/discover" | "ping" | "tools/list" | "resources/list" => {
+            Action::Forward(normalize_params(value))
+        }
         "tools/call" => Action::Forward(normalize_call(value)),
+        "resources/read" => match validate_read(&value) {
+            Ok(()) => Action::Forward(value),
+            Err(message) => Action::Respond(error_frame(id, INVALID_PARAMS, message)),
+        },
         _ => Action::Respond(error_frame(id, METHOD_NOT_FOUND, "method not found")),
     }
 }
@@ -211,6 +221,23 @@ fn normalize_call(mut value: Value) -> Value {
         params.insert("arguments".to_string(), json!({}));
     }
     value
+}
+
+/// Shape-check a `resources/read` frame: a read without a
+/// string `uri` is refused here with `-32602`, the way the
+/// pilot's guard refuses it, instead of dying inside the SDK's
+/// typed parser. A well-shaped read is forwarded; the handler
+/// owns the unknown-URI refusal.
+fn validate_read(value: &Value) -> Result<(), &'static str> {
+    match value
+        .get("params")
+        .filter(|p| p.is_object())
+        .and_then(|p| p.get("uri"))
+        .and_then(Value::as_str)
+    {
+        Some(uri) if !uri.is_empty() => Ok(()),
+        _ => Err("resources/read requires a uri"),
+    }
 }
 
 async fn write_frame(stdout: &SharedStdout, frame: &Value) {
@@ -415,7 +442,7 @@ mod tests {
 
     #[test]
     fn unknown_methods_are_method_not_found() {
-        for m in ["prompts/list", "resources/list", "completion/complete"] {
+        for m in ["prompts/list", "completion/complete"] {
             let frame = format!("{{\"id\":1,\"jsonrpc\":\"2.0\",\"method\":\"{m}\"}}");
             match classify_str(&frame) {
                 Action::Respond(f) => {
@@ -423,6 +450,24 @@ mod tests {
                     assert_eq!(f["error"]["message"], "method not found");
                 }
                 other => panic!("expected respond for {m}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn malformed_reads_are_refused_at_the_guard() {
+        for frame in [
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{}}",
+            "{\"id\":1,\"method\":\"resources/read\"}",
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{\"uri\":7}}",
+            "{\"id\":1,\"method\":\"resources/read\",\"params\":{\"uri\":\"\"}}",
+        ] {
+            match classify_str(frame) {
+                Action::Respond(f) => {
+                    assert_eq!(f["error"]["code"], INVALID_PARAMS);
+                    assert_eq!(f["error"]["message"], "resources/read requires a uri");
+                }
+                other => panic!("expected respond for {frame}, got {other:?}"),
             }
         }
     }
@@ -455,6 +500,8 @@ mod tests {
             "{\"id\":2,\"method\":\"tools/list\",\"params\":{\"_meta\":{}}}",
             "{\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"get_program\",\"arguments\":{},\"_meta\":{}}}",
             "{\"id\":4,\"method\":\"ping\"}",
+            "{\"id\":5,\"method\":\"resources/list\",\"params\":{\"_meta\":{}}}",
+            "{\"id\":6,\"method\":\"resources/read\",\"params\":{\"uri\":\"ui://hackerone/triage-board\",\"_meta\":{}}}",
         ] {
             match classify_str(frame) {
                 Action::Forward(_) => {}

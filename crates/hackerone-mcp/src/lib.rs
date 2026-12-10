@@ -10,6 +10,7 @@
 //! never logged. There is no mutation path anywhere in the server:
 //! no tool submits, edits, or deletes anything on HackerOne.
 
+pub mod app;
 pub mod client;
 pub mod creds;
 pub mod guard;

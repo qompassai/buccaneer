@@ -19,14 +19,16 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    InitializeResult, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
-    Tool, ToolAnnotations,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ExtensionCapabilities,
+    Implementation, InitializeResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult,
+    ResourceContents, ServerCapabilities, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
+use crate::app;
 use crate::client::Client;
 use crate::creds::{CredCache, CredState};
 use crate::tools;
@@ -92,6 +94,10 @@ pub fn tool_definitions(configured: bool) -> Vec<Tool> {
             }}),
         ),
     ];
+    // The MCP Apps link (SEP-1865): the triage board's primary
+    // backing tool carries `_meta.ui.resourceUri` on its
+    // DEFINITION (tools/list). Nothing about its results changes.
+    defs[0].meta = Some(app::tool_ui_meta());
     if configured {
         defs.push(tool(
             "list_my_programs",
@@ -186,7 +192,14 @@ impl ServerHandler for HackerOneServer {
         server_info.version = env!("CARGO_PKG_VERSION").to_string();
         let mut info = InitializeResult::default();
         info.protocol_version = ProtocolVersion::V_2026_07_28;
-        info.capabilities = ServerCapabilities::builder().enable_tools().build();
+        let mut capabilities = ServerCapabilities::builder()
+            .enable_tools()
+            .enable_resources()
+            .build();
+        let mut extensions = ExtensionCapabilities::new();
+        extensions.insert(app::UI_EXTENSION_ID.to_string(), app::extension_settings());
+        capabilities.extensions = Some(extensions);
+        info.capabilities = capabilities;
         info.server_info = server_info;
         info
     }
@@ -210,6 +223,54 @@ impl ServerHandler for HackerOneServer {
             tools: tool_definitions(configured),
             ..Default::default()
         })
+    }
+
+    async fn list_resources(
+        &self,
+        _request: Option<PaginatedRequestParams>,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ListResourcesResult, ErrorData> {
+        Ok(ListResourcesResult {
+            resources: vec![app::board_resource()],
+            ..Default::default()
+        })
+    }
+
+    async fn read_resource(
+        &self,
+        request: ReadResourceRequestParams,
+        _context: RequestContext<RoleServer>,
+    ) -> Result<ReadResourceResponse, ErrorData> {
+        if request.uri != app::BOARD_URI {
+            return Err(ErrorData::invalid_params(
+                format!("unknown resource: {}", request.uri),
+                None,
+            ));
+        }
+        let client = Arc::clone(&self.client);
+        let creds = Arc::clone(&self.creds);
+        // Render at read time from a bounded triage snapshot;
+        // the snapshot's backing calls are bounded reads (see
+        // app::triage_snapshot) and never run on the runtime.
+        let outcome =
+            tokio::task::spawn_blocking(move || app::triage_snapshot(&client, &creds)).await;
+        match outcome {
+            Ok(payload) => {
+                Ok(
+                    ReadResourceResult::new(vec![ResourceContents::TextResourceContents {
+                        uri: app::BOARD_URI.to_string(),
+                        mime_type: Some(app::APP_MIME_TYPE.to_string()),
+                        text: app::render_board(&payload),
+                        meta: Some(app::resource_ui_meta()),
+                    }])
+                    .into(),
+                )
+            }
+            Err(join) => Err(ErrorData::internal_error(
+                format!("render task failed: {join}"),
+                None,
+            )),
+        }
     }
 
     async fn call_tool(
@@ -252,6 +313,27 @@ mod tests {
         let mut expected: Vec<String> = PUBLIC_TOOLS.iter().map(|s| s.to_string()).collect();
         expected.extend(KEYED_TOOLS.iter().map(|s| s.to_string()));
         assert_eq!(names, expected);
+    }
+
+    #[test]
+    fn capabilities_advertise_the_apps_extension() {
+        let server = HackerOneServer::new(Client::new(), CredCache::new());
+        let info = server.get_info();
+        assert!(info.capabilities.tools.is_some(), "tools kept");
+        assert!(info.capabilities.resources.is_some(), "resources present");
+        let extensions = info.capabilities.extensions.expect("extensions map");
+        let settings = extensions.get(app::UI_EXTENSION_ID).expect("ui extension");
+        assert_eq!(settings["mimeTypes"], json!(["text/html;profile=mcp-app"]));
+    }
+
+    #[test]
+    fn search_tool_definition_links_the_board() {
+        let defs = tool_definitions(false);
+        let meta = defs[0].meta.as_ref().expect("search tool meta");
+        assert_eq!(meta["ui"]["resourceUri"], app::BOARD_URI);
+        for t in &defs[1..] {
+            assert!(t.meta.is_none(), "{} carries no ui link", t.name);
+        }
     }
 
     #[test]
