@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "_meta": {
+    "io.modelcontextprotocol.registry/publisher-provided": {
+      "ai.qompass/buccaneer/generated-from": {
+        "date": "2026-12-11",
+        "generator": "gunsmith 0.2.0",
+        "sourceCommit": "5eac27c"
+      }
+    }
+  },
+  "description": "Read-only HackerOne MCP server: public program/scope reads, disclosed-report search, and the account's own programs/reports behind credentials.",
+  "name": "ai.qompass/buccaneer",
+  "repository": {
+    "source": "github",
+    "url": "https://github.com/qompassai/buccaneer"
+  },
+  "title": "Buccaneer",
+  "version": "0.1.0",
+  "websiteUrl": "https://qompass.ai"
+}

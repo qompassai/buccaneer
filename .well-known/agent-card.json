@@ -1,0 +1,66 @@
+{
+  "capabilities": {
+    "extensions": [
+      {
+        "description": "This agent's interface is MCP over stdio, not A2A. The card is a capability manifest and discovery record, not an A2A endpoint declaration; no A2A endpoint exists for this agent. The params carry the invocation facts a client config generator needs to wire this server from the card alone.",
+        "params": {
+          "generatedFrom": {
+            "date": "2026-12-11",
+            "generator": "gunsmith 0.2.0",
+            "sourceCommit": "5eac27c"
+          },
+          "implementation": "rmcp",
+          "interface": "mcp",
+          "invocation": {
+            "args": [],
+            "command": "/opt/buccaneer/bin/hackerone-mcp",
+            "protocolEra": "2026-07-28",
+            "transport": "stdio"
+          },
+          "registryName": "ai.qompass/buccaneer",
+          "tools": [
+            "get_program",
+            "get_program_scope",
+            "get_report",
+            "search_disclosed_reports"
+          ]
+        },
+        "required": false,
+        "uri": "https://qompass.ai/extensions/mcp-interface/v1"
+      }
+    ],
+    "pushNotifications": false,
+    "streaming": false
+  },
+  "defaultInputModes": [
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "application/json"
+  ],
+  "description": "Read-only HackerOne MCP server (buccaneer's data arm): public program/scope reads and disclosed-report search, plus the account's own programs/reports behind pass-held credentials. No tool submits, edits, or deletes anything on HackerOne.",
+  "documentationUrl": "https://github.com/qompassai/buccaneer",
+  "name": "Hackerone",
+  "provider": {
+    "organization": "Qompass AI",
+    "url": "https://qompass.ai"
+  },
+  "skills": [
+    {
+      "description": "get_program: A public HackerOne program's bounty figures: base bounty, average bounty range, resolved report count, launch date and state; get_program_scope: A public HackerOne program's structured scope (get_program, get_program_scope, get_report, search_disclosed_reports).",
+      "id": "buccaneer-surface",
+      "name": "buccaneer surface",
+      "tags": [
+        "mcp"
+      ]
+    }
+  ],
+  "supportedInterfaces": [
+    {
+      "protocolBinding": "https://qompass.ai/extensions/mcp-interface/v1",
+      "protocolVersion": "1.0",
+      "url": "/opt/buccaneer/bin/hackerone-mcp"
+    }
+  ],
+  "version": "0.1.0"
+}
