@@ -40,7 +40,7 @@
   ],
   "description": "Read-only HackerOne MCP server (buccaneer's data arm): public program/scope reads and disclosed-report search, plus the account's own programs/reports behind pass-held credentials. No tool submits, edits, or deletes anything on HackerOne.",
   "documentationUrl": "https://github.com/qompassai/buccaneer",
-  "name": "Hackerone",
+  "name": "Buccaneer",
   "provider": {
     "organization": "Qompass AI",
     "url": "https://qompass.ai"
