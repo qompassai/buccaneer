@@ -4,7 +4,12 @@
 //! (HTTP Basic). Both halves are pass-class secrets: this module
 //! reads them with `pass show` and from nowhere else. Entry names,
 //! in the order tried: the `HACKERONE_PASS_ENTRY` override when
-//! set, then `hackerone/api`, then `api/h1`.
+//! set (exclusive), then the XDG config file's `pass_entry`
+//! (exclusive) or `pass_entries` list
+//! ($XDG_CONFIG_HOME/buccaneer/buccaneer.toml, else
+//! ~/.config/buccaneer/buccaneer.toml), then `hackerone/api`,
+//! then `api/h1`. The config file names entries only — credential
+//! values never enter it; they come from `pass` alone.
 //!
 //! Accepted entry layouts (first that parses wins):
 //!   * one line: `identifier:token`
@@ -194,20 +199,103 @@ fn pass_show(entry: &str) -> Result<String, String> {
     String::from_utf8(out.stdout).map_err(|_| format!("pass entry {entry} is not UTF-8"))
 }
 
+/// The XDG config file's recognised keys. Unknown keys are
+/// refused (a typo must not silently drop a setting). Only entry
+/// NAMES and the API identifier live here — never credential
+/// values.
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileConfig {
+    pub pass_entries: Option<Vec<String>>,
+    pub pass_entry: Option<String>,
+    pub api_identifier: Option<String>,
+}
+
+/// Where the config file lives:
+/// `$XDG_CONFIG_HOME/buccaneer/buccaneer.toml`, else
+/// `~/.config/buccaneer/buccaneer.toml`.
+fn config_path() -> Option<std::path::PathBuf> {
+    let base = match std::env::var("XDG_CONFIG_HOME") {
+        Ok(dir) if !dir.is_empty() => std::path::PathBuf::from(dir),
+        _ => std::path::PathBuf::from(std::env::var("HOME").ok()?).join(".config"),
+    };
+    Some(base.join("buccaneer").join("buccaneer.toml"))
+}
+
+/// Load the config file when one exists. A missing file is not
+/// an error; a malformed file is reported as a load failure
+/// reason (fail-closed, never a panic).
+pub fn load_file_config() -> Result<FileConfig, String> {
+    let Some(path) = config_path() else {
+        return Ok(FileConfig::default());
+    };
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(FileConfig::default());
+        }
+        Err(e) => return Err(format!("cannot read {}: {e}", path.display())),
+    };
+    toml::from_str(&text).map_err(|e| format!("cannot parse {}: {e}", path.display()))
+}
+
+/// The pass entries to try, in order. The environment override
+/// and the file's `pass_entry` are each exclusive (they name the
+/// one entry to use); the file's `pass_entries` list replaces
+/// the defaults as a list; otherwise the defaults apply.
+pub fn resolve_entries(file: &FileConfig) -> Vec<String> {
+    if let Ok(e) = std::env::var(ENTRY_ENV)
+        && !e.trim().is_empty()
+    {
+        return vec![e.trim().to_string()];
+    }
+    resolve_entries_with_env(file, None)
+}
+
+fn resolve_entries_with_env(file: &FileConfig, env_entry: Option<&str>) -> Vec<String> {
+    if let Some(e) = env_entry
+        && !e.trim().is_empty()
+    {
+        return vec![e.trim().to_string()];
+    }
+    if let Some(e) = &file.pass_entry
+        && !e.trim().is_empty()
+    {
+        return vec![e.trim().to_string()];
+    }
+    if let Some(list) = &file.pass_entries
+        && !list.is_empty()
+    {
+        return list.clone();
+    }
+    DEFAULT_ENTRIES.iter().map(|s| s.to_string()).collect()
+}
+
+/// The API identifier: environment over config file.
+fn resolve_identifier(file: &FileConfig) -> Option<String> {
+    if let Ok(id) = std::env::var(IDENTIFIER_ENV) {
+        let id = id.trim();
+        if !id.is_empty() {
+            return Some(id.to_string());
+        }
+    }
+    file.api_identifier
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+}
+
 /// Try each configured entry in order. The override, when set,
 /// is exclusive — it names the one entry to use, which keeps
 /// tests and alternate stores deterministic. Never panics; every
 /// failure mode lands in the returned reason string.
 pub fn load() -> CredState {
-    let mut entries: Vec<String> = Vec::new();
-    if let Ok(e) = std::env::var(ENTRY_ENV)
-        && !e.trim().is_empty()
-    {
-        entries.push(e.trim().to_string());
-    }
-    if entries.is_empty() {
-        entries.extend(DEFAULT_ENTRIES.iter().map(|s| s.to_string()));
-    }
+    let file = match load_file_config() {
+        Ok(f) => f,
+        Err(e) => return CredState::Unavailable(format!("buccaneer config: {e}")),
+    };
+    let entries = resolve_entries(&file);
 
     let mut reasons = Vec::new();
     let mut token_only: Option<String> = None;
@@ -229,14 +317,11 @@ pub fn load() -> CredState {
     // A token without its identifier is half a credential pair:
     // the identifier may arrive as plain configuration.
     if let Some(token) = token_only {
-        if let Ok(id) = std::env::var(IDENTIFIER_ENV) {
-            let id = id.trim();
-            if !id.is_empty() {
-                return CredState::Configured(Credentials {
-                    identifier: id.to_string(),
-                    token,
-                });
-            }
+        if let Some(id) = resolve_identifier(&file) {
+            return CredState::Configured(Credentials {
+                identifier: id,
+                token,
+            });
         }
         reasons.push(format!(
             "set {IDENTIFIER_ENV} to the HackerOne API identifier to complete the pair"
@@ -367,5 +452,29 @@ mod tests {
             .decode(b64)
             .expect("base64");
         assert_eq!(String::from_utf8(raw).expect("utf8"), format!("{ID}:{TOK}"));
+    }
+
+    #[test]
+    fn file_config_parses_and_refuses_unknown_keys() {
+        let cfg: FileConfig = toml::from_str(
+            "pass_entries = [\"a/b\", \"c/d\"]\napi_identifier = \"fixture-id\"\n",
+        )
+        .expect("parse");
+        assert_eq!(cfg.pass_entries.as_deref(), Some(&["a/b".to_string(), "c/d".to_string()][..]));
+        assert!(toml::from_str::<FileConfig>("token = \"x\"\n").is_err());
+    }
+
+    #[test]
+    fn entry_resolution_precedence() {
+        let mut file = FileConfig::default();
+        assert_eq!(resolve_entries_with_env(&file, None), DEFAULT_ENTRIES.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        file.pass_entries = Some(vec!["x/1".to_string(), "x/2".to_string()]);
+        assert_eq!(resolve_entries_with_env(&file, None), vec!["x/1", "x/2"]);
+        file.pass_entry = Some("only/this".to_string());
+        assert_eq!(resolve_entries_with_env(&file, None), vec!["only/this"]);
+        assert_eq!(
+            resolve_entries_with_env(&file, Some("env/wins")),
+            vec!["env/wins"]
+        );
     }
 }
