@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this work, please cite it as below."
+title: buccaneer
+authors:
+  - family-names: Porter
+    given-names: Matthew A.
+    orcid: "https://orcid.org/0000-0002-0302-4812"
+    affiliation: "Qompass AI"
+version: "0.1.0"
+date-released: 2026-12-24
+license: Apache-2.0
+repository-code: "https://github.com/qompassai/buccaneer"
+abstract: "Read-only HackerOne MCP server: public program/scope reads, disclosed-report search, and the account's own programs/reports behind credentials."

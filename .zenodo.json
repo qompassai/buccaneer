@@ -1,0 +1,35 @@
+{
+  "access_right": "open",
+  "communities": [
+    {
+      "identifier": "qompassai"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Qompass AI",
+      "type": "Sponsor"
+    }
+  ],
+  "creators": [
+    {
+      "affiliation": "Qompass AI",
+      "name": "Porter, Matthew A.",
+      "orcid": "0000-0002-0302-4812",
+      "type": "Author"
+    }
+  ],
+  "description": "Read-only HackerOne MCP server: public program/scope reads, disclosed-report search, and the account's own programs/reports behind credentials.",
+  "language": "eng",
+  "license": "Apache-2.0",
+  "publication_date": "2026-12-24",
+  "related_identifiers": [
+    {
+      "identifier": "https://github.com/qompassai/buccaneer",
+      "relation": "isSupplementTo",
+      "resource_type": "software"
+    }
+  ],
+  "title": "buccaneer",
+  "upload_type": "software"
+}
